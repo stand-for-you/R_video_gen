@@ -1,0 +1,422 @@
+{
+  "fps": 24,
+  "sample_rate": 48000,
+  "duration": 253.1835,
+  "total_frames": 6077,
+  "units": [
+    {
+      "id": 0,
+      "scene": "cold_eyeless_ceiling",
+      "speaker": "nar",
+      "text": "You wake alone in your room, disturbed by some noise close to your bed.",
+      "start": 0.65,
+      "end": 4.3575,
+      "pause_after": 0.72
+    },
+    {
+      "id": 1,
+      "scene": "cold_dark_void",
+      "speaker": "nar",
+      "text": "At first when you open your eyes, all you see is darkness and black. You stare straight up and listen, straining your ears to pick up the faintest and smallest of sounds.",
+      "start": 5.0775,
+      "end": 13.5721,
+      "pause_after": 0.72
+    },
+    {
+      "id": 2,
+      "scene": "cold_listening_pan",
+      "speaker": "nar",
+      "text": "The sounds on the edge of hearing. The sounds of noise being withheld, of something deliberately trying to be silent, to stalk, and to hunt.",
+      "start": 14.2921,
+      "end": 21.4414,
+      "pause_after": 0.72
+    },
+    {
+      "id": 3,
+      "scene": "cold_lean_over",
+      "speaker": "nar",
+      "text": "Your eyes begin to adjust. You still see only darkness, but now, with terror, you begin to realise...",
+      "start": 22.1614,
+      "end": 27.7361,
+      "pause_after": 0.72
+    },
+    {
+      "id": 4,
+      "scene": "cold_sockets_reveal",
+      "speaker": "nar",
+      "text": "It is not the darkness of the room, but the dark empty void staring out from the hollow eye sockets of the thing leaning over your bed.",
+      "start": 28.4561,
+      "end": 35.4558,
+      "pause_after": 1.45
+    },
+    {
+      "id": 5,
+      "scene": "title_eyeless_jack",
+      "speaker": "pause",
+      "text": "",
+      "start": 36.9058,
+      "end": 41.1058,
+      "pause_after": 0.0
+    },
+    {
+      "id": 6,
+      "scene": "act1_foreclosed_curb",
+      "speaker": "nar",
+      "text": "Hello, my name is Mitch. I'm here to tell you guys about an experience I had. I don't know if it was paranormal or whatever stupid words people use to describe supernatural phenomena...",
+      "start": 41.1058,
+      "end": 51.3885,
+      "pause_after": 0.72
+    },
+    {
+      "id": 7,
+      "scene": "act1_mitch_intro_trunk",
+      "speaker": "nar",
+      "text": "But after that thing visited me, I believe in that paranormal trash now. A week after I moved in with my brother, Edwin, after my house was foreclosed, I finished unpacking.",
+      "start": 52.1085,
+      "end": 61.3523,
+      "pause_after": 0.72
+    },
+    {
+      "id": 8,
+      "scene": "act1_edwin_porch_greet",
+      "speaker": "nar",
+      "text": "Edwin liked the idea of me moving in, since we had not seen each other for ten years, so I was excited, too.",
+      "start": 62.0723,
+      "end": 68.0089,
+      "pause_after": 0.72
+    },
+    {
+      "id": 9,
+      "scene": "act1_bedroom_boxes",
+      "speaker": "nar",
+      "text": "I soon fell asleep after I moved in.",
+      "start": 68.7289,
+      "end": 71.2987,
+      "pause_after": 0.72
+    },
+    {
+      "id": 10,
+      "scene": "act1_night_rustle_window",
+      "speaker": "nar",
+      "text": "After that first week, I heard rustling noises coming from outside at about one in the morning.",
+      "start": 72.0187,
+      "end": 77.4223,
+      "pause_after": 0.72
+    },
+    {
+      "id": 11,
+      "scene": "act1_kitchen_coffee_agree",
+      "speaker": "nar",
+      "text": "I thought it was a raccoon, so I ignored it and tried to fall asleep. The next morning, I told Edwin about it, and he agreed.",
+      "start": 78.1423,
+      "end": 84.8633,
+      "pause_after": 0.72
+    },
+    {
+      "id": 12,
+      "scene": "act2_window_slide_night",
+      "speaker": "nar",
+      "text": "The next night, however, I thought I heard my window opening...",
+      "start": 85.5833,
+      "end": 88.8771,
+      "pause_after": 0.72
+    },
+    {
+      "id": 13,
+      "scene": "act2_window_thump_jolt",
+      "speaker": "nar",
+      "text": "And a loud thump, as if something entered my room.",
+      "start": 89.5971,
+      "end": 92.4764,
+      "pause_after": 1.45
+    },
+    {
+      "id": 14,
+      "scene": "act2_room_search_dart",
+      "speaker": "nar",
+      "text": "I darted up and looked around my room, but I saw nothing.",
+      "start": 93.9264,
+      "end": 97.0497,
+      "pause_after": 0.72
+    },
+    {
+      "id": 15,
+      "scene": "act2_mug_shatter_morning",
+      "speaker": "nar",
+      "text": "The next morning, Edwin dropped his coffee cup when he saw me.",
+      "start": 97.7697,
+      "end": 101.1027,
+      "pause_after": 0.72
+    },
+    {
+      "id": 16,
+      "scene": "act2_mirror_cheek_gash",
+      "speaker": "nar",
+      "text": "He held up a nearby mirror and I saw myself. I had a large gash in my left cheek.",
+      "start": 101.8227,
+      "end": 106.7415,
+      "pause_after": 1.45
+    },
+    {
+      "id": 17,
+      "scene": "act2_hospital_ceiling_rush",
+      "speaker": "nar",
+      "text": "After I was rushed to the hospital, my doctor told me that I must have been sleepwalking...",
+      "start": 108.1915,
+      "end": 112.9148,
+      "pause_after": 0.72
+    },
+    {
+      "id": 18,
+      "scene": "act2_hospital_shirt_lift",
+      "speaker": "nar",
+      "text": "But then he showed me something that made my blood turn cold. He lifted up my shirt to reveal a sewn up incision where my kidneys were.",
+      "start": 113.6348,
+      "end": 120.9053,
+      "pause_after": 0.72
+    },
+    {
+      "id": 19,
+      "scene": "act2_doctor_eye_contact",
+      "speaker": "nar",
+      "text": "I stared into his eyes, mine widening.",
+      "start": 121.6253,
+      "end": 124.219,
+      "pause_after": 0.65
+    },
+    {
+      "id": 20,
+      "scene": "act2_doctor_kidney_line",
+      "speaker": "doc",
+      "text": "You somehow lost your left kidney last night.",
+      "start": 124.869,
+      "end": 127.6789,
+      "pause_after": 0.65
+    },
+    {
+      "id": 21,
+      "scene": "act2_doctor_mitch_shock",
+      "speaker": "nar",
+      "text": "My doctor told me.",
+      "start": 128.3289,
+      "end": 129.9567,
+      "pause_after": 1.572
+    },
+    {
+      "id": 22,
+      "scene": "act2_doctor_sorry",
+      "speaker": "doc",
+      "text": "We don't know how, though. Sorry, Mitch.",
+      "start": 131.5288,
+      "end": 134.0051,
+      "pause_after": 0.724
+    },
+    {
+      "id": 23,
+      "scene": "act3_midnight_wake_clock",
+      "speaker": "nar",
+      "text": "The next night was my breaking point. Around midnight, I woke up to see a truly horrifying sight.",
+      "start": 134.7291,
+      "end": 140.2242,
+      "pause_after": 0.72
+    },
+    {
+      "id": 24,
+      "scene": "act3_face_to_face_reveal",
+      "speaker": "nar",
+      "text": "I was staring face to face with a creature with a black hoodie and dark blue mask with no nose or mouth, staring down at me.",
+      "start": 140.9442,
+      "end": 147.6625,
+      "pause_after": 0.72
+    },
+    {
+      "id": 25,
+      "scene": "act3_empty_sockets_tar",
+      "speaker": "nar",
+      "text": "The thing that scared me the most was that it had no eyes. Just empty, black sockets. The creature also had some black substance dripping from its sockets.",
+      "start": 148.3825,
+      "end": 156.7431,
+      "pause_after": 1.45
+    },
+    {
+      "id": 26,
+      "scene": "act3_mantel_camera_grab",
+      "speaker": "nar",
+      "text": "I grabbed a camera from the nearby mantel...",
+      "start": 158.1931,
+      "end": 160.7049,
+      "pause_after": 0.72
+    },
+    {
+      "id": 27,
+      "scene": "act3_camera_flash_blind",
+      "speaker": "nar",
+      "text": "And took a picture.",
+      "start": 161.4249,
+      "end": 162.7481,
+      "pause_after": 1.877
+    },
+    {
+      "id": 28,
+      "scene": "act3_creature_lunge_claws",
+      "speaker": "nar",
+      "text": "Immediately after taking the shot, the creature lunged at me and tried to claw open my chest to get to my lungs.",
+      "start": 164.6251,
+      "end": 170.7131,
+      "pause_after": 0.72
+    },
+    {
+      "id": 29,
+      "scene": "act3_kick_face_impact",
+      "speaker": "nar",
+      "text": "I stopped it by kicking it in the face.",
+      "start": 171.4331,
+      "end": 173.7251,
+      "pause_after": 0.908
+    },
+    {
+      "id": 30,
+      "scene": "act3_desk_wallet_snatch",
+      "speaker": "nar",
+      "text": "As I ran out of my room, I grabbed my wallet. I would need the money.",
+      "start": 174.6331,
+      "end": 178.5218,
+      "pause_after": 0.72
+    },
+    {
+      "id": 31,
+      "scene": "act3_porch_sprint_night",
+      "speaker": "nar",
+      "text": "I ran out of my brother's house into the night.",
+      "start": 179.2418,
+      "end": 181.9566,
+      "pause_after": 0.72
+    },
+    {
+      "id": 32,
+      "scene": "act3_woods_run_trees",
+      "speaker": "nar",
+      "text": "I eventually ended up in the woods near Edwin's house...",
+      "start": 182.6766,
+      "end": 185.8769,
+      "pause_after": 0.72
+    },
+    {
+      "id": 33,
+      "scene": "act3_rock_trip_blackout",
+      "speaker": "nar",
+      "text": "And tripped on a rock.",
+      "start": 186.5969,
+      "end": 188.1251,
+      "pause_after": 1.672
+    },
+    {
+      "id": 34,
+      "scene": "act4_hospital_wake_wide",
+      "speaker": "nar",
+      "text": "I fell unconscious and woke up in the hospital.",
+      "start": 189.7971,
+      "end": 192.6657,
+      "pause_after": 0.72
+    },
+    {
+      "id": 35,
+      "scene": "act4_doctor_door_enter",
+      "speaker": "nar",
+      "text": "My doctor, the same one who treated me before, entered the room.",
+      "start": 193.3857,
+      "end": 196.8618,
+      "pause_after": 0.65
+    },
+    {
+      "id": 36,
+      "scene": "act4_doctor_good_news",
+      "speaker": "doc",
+      "text": "I have good news and bad news, Mitch.",
+      "start": 197.5118,
+      "end": 199.7769,
+      "pause_after": 0.935
+    },
+    {
+      "id": 37,
+      "scene": "act4_doctor_good_smile",
+      "speaker": "doc",
+      "text": "The good news is that you had minor injuries, and your parents are going to pick you up.",
+      "start": 200.7119,
+      "end": 205.9386,
+      "pause_after": 0.65
+    },
+    {
+      "id": 38,
+      "scene": "act4_mitch_relief",
+      "speaker": "nar",
+      "text": "I sighed with relief.",
+      "start": 206.5886,
+      "end": 208.1658,
+      "pause_after": 1.623
+    },
+    {
+      "id": 39,
+      "scene": "act4_doctor_bad_news",
+      "speaker": "doc",
+      "text": "The bad news is that your brother has been killed by some... thing. Sorry.",
+      "start": 209.7887,
+      "end": 214.6473,
+      "pause_after": 0.65
+    },
+    {
+      "id": 40,
+      "scene": "act4_return_home_threshold",
+      "speaker": "nar",
+      "text": "My parents took me back to Edwin's house to collect my remaining belongings, which I did.",
+      "start": 215.2973,
+      "end": 220.1679,
+      "pause_after": 0.72
+    },
+    {
+      "id": 41,
+      "scene": "act4_bedroom_camera_pickup",
+      "speaker": "nar",
+      "text": "Upon entering my room, I was scared, but remained calm. I grabbed my camera, and then stopped dead in my tracks.",
+      "start": 220.8879,
+      "end": 227.2063,
+      "pause_after": 0.72
+    },
+    {
+      "id": 42,
+      "scene": "act4_hallway_edwin_shadow",
+      "speaker": "nar",
+      "text": "In the hallway leading to my room, I saw Edwin's body and something small lying next to it.",
+      "start": 227.9263,
+      "end": 232.8408,
+      "pause_after": 1.45
+    },
+    {
+      "id": 43,
+      "scene": "act4_pickup_walk_car",
+      "speaker": "nar",
+      "text": "I picked it up and entered my parents' car, not mentioning Edwin's corpse.",
+      "start": 234.2908,
+      "end": 238.3914,
+      "pause_after": 0.72
+    },
+    {
+      "id": 44,
+      "scene": "act4_car_final_reveal",
+      "speaker": "nar",
+      "text": "I looked at the thing I had picked up and nearly vomited. I was holding my stolen, half-eaten kidney... with some black substance on it.",
+      "start": 239.1114,
+      "end": 246.2335,
+      "pause_after": 1.45
+    },
+    {
+      "id": 45,
+      "scene": "end_eyeless_jack",
+      "speaker": "pause",
+      "text": "",
+      "start": 247.6835,
+      "end": 253.1835,
+      "pause_after": 0.0
+    }
+  ]
+}
