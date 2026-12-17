@@ -185,7 +185,7 @@ jobs:
           sparse-checkout: |
             beast_packed.blend
             blender_assemble.py
-            final_audio_48k.flac
+            final_audio_48k.m4a
             The_Beast_of_Christmas_Past_English.srt
             timeline.json
 
