@@ -1,38 +1,30 @@
-name: Blender Cloud Render (20 Parallel Jobs)
+name: Beast of Christmas Past — 3D Blender Long Video
 
 on:
   workflow_dispatch:
     inputs:
-      mode:
-        description: 'Run mode: test (1 job sample check) or full (20 parallel jobs + 1080p assemble + release)'
-        required: true
-        default: 'full'
-        type: choice
-        options:
-          - full
-          - test
       jobs_count:
-        description: 'Parallel render jobs per workflow'
+        description: 'Number of parallel render jobs per workflow (default 20)'
         required: true
         default: '20'
         type: string
       res_w:
-        description: 'Render width (upscaled cleanly to 1920x1080 in assemble)'
+        description: 'Chunk render width (upscaled to 1920x1080 in assemble)'
         required: true
         default: '960'
         type: string
       res_h:
-        description: 'Render height (upscaled cleanly to 1920x1080 in assemble)'
+        description: 'Chunk render height (upscaled to 1920x1080 in assemble)'
         required: true
         default: '540'
         type: string
-      branch:
-        description: 'Branch containing beast_packed.blend and render scripts'
+      source_branch:
+        description: 'Branch containing beast_packed.blend & worker scripts'
         required: true
         default: 'blender-beast'
         type: string
       release_tag:
-        description: 'GitHub Release tag inside stand-for-you/R_video_gen'
+        description: 'GitHub Release tag inside this repository'
         required: true
         default: 'beast-of-christmas-past'
         type: string
@@ -40,68 +32,71 @@ on:
 permissions:
   contents: write
 
+concurrency:
+  group: blender-render-${{ github.ref }}-${{ inputs.source_branch || 'blender-beast' }}
+  cancel-in-progress: true
+
 jobs:
-  prepare:
-    name: Plan 20 parallel render chunks
+  plan:
+    name: Plan 20 jobs per video
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     outputs:
       matrix: ${{ steps.plan.outputs.matrix }}
       total_frames: ${{ steps.plan.outputs.total_frames }}
+      jobs_count: ${{ steps.plan.outputs.jobs_count }}
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ${{ inputs.branch }}
+          ref: ${{ inputs.source_branch }}
           sparse-checkout: |
             timeline.json
+
       - id: plan
         env:
-          MODE: ${{ inputs.mode }}
           JOBS_COUNT: ${{ inputs.jobs_count }}
         run: |
           python3 - <<'PY'
           import json, math, os
           tl = json.load(open("timeline.json", encoding="utf-8"))
           total = int(tl["total_frames"])
-          mode = os.environ["MODE"]
-          n_jobs = max(1, int(os.environ["JOBS_COUNT"]))
+          n_jobs = max(1, int(os.environ.get("JOBS_COUNT") or 20))
+          step = math.ceil(total / n_jobs)
 
-          if mode == "test":
-              entries = [{"idx": 0, "idx_pad": "00", "f_start": 15475, "f_end": 15486, "test_mode": "true"}]
-          else:
-              entries = []
-              step = math.ceil(total / n_jobs)
-              f = 1
-              for idx in range(n_jobs):
-                  f_end = min(total, f + step - 1)
-                  entries.append({
-                      "idx": idx,
-                      "idx_pad": f"{idx:02d}",
-                      "f_start": f,
-                      "f_end": f_end,
-                      "test_mode": "false",
-                  })
-                  f = f_end + 1
+          entries = []
+          f = 1
+          for idx in range(n_jobs):
+              f_end = min(total, f + step - 1)
+              entries.append({
+                  "i": idx + 1,
+                  "idx": idx,
+                  "idx_pad": f"{idx:02d}",
+                  "f_start": f,
+                  "f_end": f_end,
+              })
+              f = f_end + 1
+
           with open(os.environ["GITHUB_OUTPUT"], "a") as fh:
               fh.write(f"total_frames={total}\n")
+              fh.write(f"jobs_count={n_jobs}\n")
               fh.write(f"matrix={json.dumps(entries)}\n")
-          print(f"Planned {len(entries)} job(s) across {total} frames (mode={mode})")
+          print(f"Planned {n_jobs} parallel jobs across {total} frames (~{step} frames/job)")
           PY
 
   render:
-    name: Render job ${{ matrix.idx_pad }}/${{ inputs.jobs_count }} (${{ matrix.f_start }}..${{ matrix.f_end }})
-    needs: prepare
+    name: Beast_of_Christmas_Past job ${{ matrix.i }}/${{ needs.plan.outputs.jobs_count }}
+    needs: plan
     runs-on: ubuntu-24.04
     timeout-minutes: 340
     strategy:
       fail-fast: false
       max-parallel: 20
       matrix:
-        include: ${{ fromJSON(needs.prepare.outputs.matrix) }}
+        include: ${{ fromJSON(needs.plan.outputs.matrix) }}
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ${{ inputs.branch }}
+          ref: ${{ inputs.source_branch }}
           sparse-checkout: |
             beast_packed.blend
             blender_worker.py
@@ -115,45 +110,78 @@ jobs:
             libgl1 libgl1-mesa-dri libegl1 libsm6 libice6 libxkbcommon0 \
             libwayland-client0 mesa-vulkan-drivers xz-utils ffmpeg > /dev/null
 
-      - name: Restore or install Blender 5.3.1 Linux
+      - name: Restore Blender 5.3.1 cache
         id: cache-blender
         uses: actions/cache@v4
         with:
           path: /home/runner/blender-5.3.1
           key: blender-5.3.1-linux-x64
 
-      - name: Download Blender 5.3.1 if cache miss
+      - name: Download Blender 5.3.1 Linux (multi-mirror fallback)
         if: steps.cache-blender.outputs.cache-hit != 'true'
+        env:
+          JOB_IDX: ${{ matrix.idx }}
         run: |
-          curl -fsSL -o /tmp/blender.tar.xz https://download.blender.org/release/Blender5.3/blender-5.3.1-linux-x64.tar.xz
+          set -e
+          URLS=(
+            "https://mirrors.ocf.berkeley.edu/blender/release/Blender5.3/blender-5.3.1-linux-x64.tar.xz"
+            "https://mirror.clarkson.edu/blender/release/Blender5.3/blender-5.3.1-linux-x64.tar.xz"
+            "https://ftp.halifax.rwth-aachen.de/blender/release/Blender5.3/blender-5.3.1-linux-x64.tar.xz"
+            "https://ftp.nluug.nl/pub/graphics/blender/release/Blender5.3/blender-5.3.1-linux-x64.tar.xz"
+            "https://download.blender.org/release/Blender5.3/blender-5.3.1-linux-x64.tar.xz"
+          )
+          N=${#URLS[@]}
+          START=$(( JOB_IDX % N ))
+          DOWNLOADED=0
+          for OFFSET in 0 1 2 3 4; do
+            U="${URLS[$(( (START + OFFSET) % N ))]}"
+            echo "Fetching Blender 5.3.1 from: $U"
+            if curl -fsSL -A "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36" --retry 3 --retry-delay 3 -o /tmp/blender.tar.xz "$U"; then
+              DOWNLOADED=1
+              break
+            fi
+            rm -f /tmp/blender.tar.xz
+          done
+          [ "$DOWNLOADED" = "1" ] || { echo "::error::Failed to download Blender 5.3.1 from all mirrors"; exit 1; }
           mkdir -p /home/runner/blender-5.3.1
           tar -xf /tmp/blender.tar.xz -C /home/runner/blender-5.3.1 --strip-components=1
           rm -f /tmp/blender.tar.xz
           /home/runner/blender-5.3.1/blender --version
 
-      - name: Render chunk via headless Blender EEVEE
+      - name: Render chunk frames ${{ matrix.f_start }}..${{ matrix.f_end }}
         env:
           RES_W: ${{ inputs.res_w }}
           RES_H: ${{ inputs.res_h }}
           IDX_PAD: ${{ matrix.idx_pad }}
           F_START: ${{ matrix.f_start }}
           F_END: ${{ matrix.f_end }}
-          TEST_MODE: ${{ matrix.test_mode }}
         run: |
+          set -e
           mkdir -p out_chunks
+          OUT_MP4="out_chunks/part_${IDX_PAD}.mp4"
           export LIBGL_ALWAYS_SOFTWARE=1
           export MESA_GL_VERSION_OVERRIDE=4.5
           export GALLIUM_DRIVER=llvmpipe
-          xvfb-run -a -s "-screen 0 1280x720x24" \
+
+          echo "=== Attempting EEVEE render with headless OpenGL (llvmpipe) ==="
+          if ! xvfb-run -a -s "-screen 0 1280x720x24" \
             /home/runner/blender-5.3.1/blender -b -X --gpu-backend opengl -noaudio beast_packed.blend \
-            --python blender_worker.py -- "$F_START" "$F_END" "out_chunks/part_${IDX_PAD}.mp4" "$RES_W" "$RES_H" "$TEST_MODE"
-          ls -lh out_chunks/
-          if [ -f "out_chunks/part_${IDX_PAD}.mp4" ]; then
-            ffprobe -v error -select_streams v:0 -count_packets -show_entries stream=nb_read_packets -of csv=p=0 "out_chunks/part_${IDX_PAD}.mp4"
+            --python blender_worker.py -- "$F_START" "$F_END" "$OUT_MP4" "$RES_W" "$RES_H" "false"; then
+            echo "=== OpenGL fallback failed; retrying with Vulkan (lavapipe) ==="
+            rm -f "$OUT_MP4"
+            export VK_ICD_FILENAMES=/usr/share/vulkan/icd.d/lvp_icd.x86_64.json
+            xvfb-run -a -s "-screen 0 1280x720x24" \
+              /home/runner/blender-5.3.1/blender -b -X --gpu-backend vulkan -noaudio beast_packed.blend \
+              --python blender_worker.py -- "$F_START" "$F_END" "$OUT_MP4" "$RES_W" "$RES_H" "false"
           fi
 
+          ls -lh "$OUT_MP4"
+          PKTS=$(ffprobe -v error -select_streams v:0 -count_packets -show_entries stream=nb_read_packets -of csv=p=0 "$OUT_MP4")
+          EXPECTED=$(( F_END - F_START + 1 ))
+          echo "Verified packets: $PKTS / $EXPECTED"
+          [ "$PKTS" = "$EXPECTED" ] || { echo "::error::Packet mismatch ($PKTS != $EXPECTED)"; exit 1; }
+
       - name: Upload chunk artifact
-        if: matrix.test_mode != 'true'
         uses: actions/upload-artifact@v4
         with:
           name: blender-part-${{ matrix.idx_pad }}
@@ -161,19 +189,9 @@ jobs:
           retention-days: 5
           if-no-files-found: error
 
-      - name: Upload test frames artifact
-        if: matrix.test_mode == 'true'
-        uses: actions/upload-artifact@v4
-        with:
-          name: blender-test-output
-          path: out_chunks/
-          retention-days: 5
-          if-no-files-found: error
-
   assemble:
-    name: Assemble 1080p MP4, Mux Audio & Publish GitHub Release
-    needs: [prepare, render]
-    if: inputs.mode == 'full'
+    name: Assemble 1080p MP4, Quality Gate & Upload Release
+    needs: [plan, render]
     runs-on: ubuntu-24.04
     timeout-minutes: 120
     permissions:
@@ -181,7 +199,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ${{ inputs.branch }}
+          ref: ${{ inputs.source_branch }}
           sparse-checkout: |
             beast_packed.blend
             blender_assemble.py
@@ -203,15 +221,16 @@ jobs:
 
       - name: Verify chunks, upscale to 1920x1080 & mux audio + subtitles
         env:
-          JOBS_COUNT: ${{ inputs.jobs_count }}
+          JOBS_COUNT: ${{ needs.plan.outputs.jobs_count }}
         run: |
           ls -lh downloaded_chunks/
           python3 blender_assemble.py downloaded_chunks "$JOBS_COUNT"
 
-      - name: Publish full video, subtitles & Blender source to GitHub Release
+      - name: Upload all deliverables to GitHub Releases
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ inputs.release_tag }}
+          JOBS_COUNT: ${{ needs.plan.outputs.jobs_count }}
         run: |
           set -e
           mkdir -p release_assets
@@ -221,9 +240,9 @@ jobs:
           cp final/QUALITY_REPORT.txt release_assets/
 
           {
-            echo "## The Beast of Christmas Past — Full 3D POV Movie (20.77 min)"
+            echo "## The Beast of Christmas Past — Full 3D POV Movie (1920x1080, 20.77 min)"
             echo
-            echo "Rendered cleanly via **Blender 5.3.1 EEVEE (20 parallel GitHub Actions jobs)** on \`${{ github.repository }}\` — run [#${{ github.run_number }}](${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }})."
+            echo "Rendered by **Blender 5.3.1 EEVEE (${JOBS_COUNT} parallel GitHub Actions jobs)** on \`${{ github.repository }}\` — run [#${{ github.run_number }}](${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }})."
             echo
             for f in release_assets/*; do
               SZ=$(du -h "$f" | cut -f1)
@@ -237,16 +256,21 @@ jobs:
 
           if ! gh release view "$TAG" -R "${{ github.repository }}" > /dev/null 2>&1; then
             gh release create "$TAG" -R "${{ github.repository }}" \
-              --title "The Beast of Christmas Past (1080p Full 3D POV)" \
+              --title "The Beast of Christmas Past (Full 3D POV - 1080p)" \
               --notes-file /tmp/release_notes.md --latest
           else
             gh release edit "$TAG" -R "${{ github.repository }}" \
-              --title "The Beast of Christmas Past (1080p Full 3D POV)" \
+              --title "The Beast of Christmas Past (Full 3D POV - 1080p)" \
               --notes-file /tmp/release_notes.md --latest
           fi
 
-          gh release upload "$TAG" release_assets/* -R "${{ github.repository }}" --clobber
-          echo "Released to ${{ github.server_url }}/${{ github.repository }}/releases/tag/$TAG"
+          for ATTEMPT in 1 2 3; do
+            if gh release upload "$TAG" release_assets/* -R "${{ github.repository }}" --clobber; then
+              echo "Uploaded all release assets to ${{ github.server_url }}/${{ github.repository }}/releases/tag/$TAG"
+              break
+            fi
+            sleep 5
+          done
 
       - name: Upload spot check screenshots artifact
         uses: actions/upload-artifact@v4
