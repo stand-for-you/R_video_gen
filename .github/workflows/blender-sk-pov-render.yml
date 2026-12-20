@@ -1,0 +1,434 @@
+name: Blender-SK-POV 3D Cloud Render
+
+# Automated parallel cloud rendering workflow executed on stand-for-you/R_video_gen
+# (using its free public Actions runners + RELEASE_REPO_TOKEN secret) to render the complete
+# connected 3D environment from stand-for-you/video_gen@Blender-SK-POV.
+#
+# - >= 20 parallel jobs (<= 190 frames per job)
+# - Blender 4.1.1 cached with 5-mirror fallback
+# - Headless OpenGL (llvmpipe) -> Vulkan (lavapipe) -> Cycles CPU safety fallback
+# - Exact ffprobe packet count check + auto-repair job for missing chunks
+# - Lanczos assembly to 1920x1080 (or 1080x1920), optional audio mux, spot-check PNGs, QA report
+# - Publishes release directly to stand-for-you/video_gen (or release_repo input)
+
+on:
+  workflow_dispatch:
+    inputs:
+      source_branch:
+        description: 'Branch in source repo containing blender/world_master.blend and assets/'
+        required: true
+        default: 'Blender-SK-POV'
+        type: string
+      file_prefix:
+        description: 'Output file prefix (letters, numbers, _ and -)'
+        required: true
+        default: 'Blender_SK_POV'
+        type: string
+      jobs_count:
+        description: 'Parallel render jobs (minimum 20)'
+        required: true
+        default: '20'
+        type: string
+      res_w:
+        description: 'Chunk render width'
+        required: true
+        default: '1280'
+        type: string
+      res_h:
+        description: 'Chunk render height'
+        required: true
+        default: '720'
+        type: string
+      target_w:
+        description: 'Final upscaled width (1920 for YouTube, 1080 for Reel)'
+        required: true
+        default: '1920'
+        type: string
+      target_h:
+        description: 'Final upscaled height (1080 for YouTube, 1920 for Reel)'
+        required: true
+        default: '1080'
+        type: string
+      samples:
+        description: 'Render samples per frame'
+        required: true
+        default: '12'
+        type: string
+      lighting_preset:
+        description: 'Global lighting preset (sunset | dusk | night)'
+        required: true
+        default: 'sunset'
+        type: choice
+        options: [sunset, dusk, night]
+      source_repo:
+        description: 'Source repository (default: stand-for-you/video_gen)'
+        required: false
+        default: 'stand-for-you/video_gen'
+        type: string
+      release_repo:
+        description: 'Release repository (default: stand-for-you/video_gen)'
+        required: false
+        default: 'stand-for-you/video_gen'
+        type: string
+
+permissions:
+  contents: write
+
+concurrency:
+  group: blender-sk-pov-${{ github.ref }}-${{ inputs.source_branch }}
+  cancel-in-progress: true
+
+jobs:
+  plan:
+    name: Plan parallel Blender chunks & check continuity
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    outputs:
+      matrix: ${{ steps.plan.outputs.matrix }}
+      total_frames: ${{ steps.plan.outputs.total_frames }}
+      jobs_count: ${{ steps.plan.outputs.jobs_count }}
+      checkout_repo: ${{ steps.plan.outputs.checkout_repo }}
+      checkout_ref: ${{ steps.plan.outputs.checkout_ref }}
+      use_token: ${{ steps.plan.outputs.use_token }}
+      release_repo: ${{ steps.plan.outputs.release_repo }}
+    steps:
+      - name: Resolve repositories
+        id: repo
+        env:
+          SRC_IN: ${{ inputs.source_repo }}
+          REL_IN: ${{ inputs.release_repo }}
+          GH_REPO: ${{ github.repository }}
+          SRC_BR: ${{ inputs.source_branch }}
+        run: |
+          CHECKOUT_REPO="${SRC_IN:-stand-for-you/video_gen}"
+          RELEASE_REPO="${REL_IN:-stand-for-you/video_gen}"
+          USE_TOKEN="self"
+          [ "$CHECKOUT_REPO" != "$GH_REPO" ] && USE_TOKEN="release"
+          {
+            echo "checkout_repo=$CHECKOUT_REPO"
+            echo "checkout_ref=$SRC_BR"
+            echo "use_token=$USE_TOKEN"
+            echo "release_repo=$RELEASE_REPO"
+          } >> "$GITHUB_OUTPUT"
+
+      - uses: actions/checkout@v4
+        with:
+          repository: ${{ steps.repo.outputs.checkout_repo }}
+          ref: ${{ steps.repo.outputs.checkout_ref }}
+          token: ${{ steps.repo.outputs.use_token == 'release' && secrets.RELEASE_REPO_TOKEN || github.token }}
+          persist-credentials: false
+
+      - name: Validate timeline & plan chunks (>= 20 jobs, <= 190 frames/job)
+        id: plan
+        env:
+          JOBS_COUNT: ${{ inputs.jobs_count }}
+          CHECKOUT_REPO: ${{ steps.repo.outputs.checkout_repo }}
+          CHECKOUT_REF: ${{ steps.repo.outputs.checkout_ref }}
+          USE_TOKEN: ${{ steps.repo.outputs.use_token }}
+          RELEASE_REPO: ${{ steps.repo.outputs.release_repo }}
+        run: |
+          python3 - <<'PY'
+          import json, math, os
+          tl = json.load(open("blender/timeline.json", encoding="utf-8"))
+          total = int(tl["total_frames"])
+          req_jobs = max(20, int(os.environ.get("JOBS_COUNT") or 20))
+          n_jobs = max(req_jobs, math.ceil(total / 190))
+          if n_jobs > 256:
+              raise SystemExit(f"Planned {n_jobs} jobs exceeds GitHub 256-job matrix cap")
+          q, r = divmod(total, n_jobs)
+          entries = []
+          f = 1
+          for idx in range(n_jobs):
+              cnt = q + (1 if idx < r else 0)
+              f_end = f + cnt - 1
+              entries.append({
+                  "i": idx + 1,
+                  "idx": idx,
+                  "idx_pad": f"{idx:02d}",
+                  "f_start": f,
+                  "f_end": f_end,
+              })
+              f = f_end + 1
+          with open(os.environ["GITHUB_OUTPUT"], "a") as fh:
+              fh.write(f"total_frames={total}\n")
+              fh.write(f"jobs_count={n_jobs}\n")
+              fh.write(f"matrix={json.dumps(entries)}\n")
+              fh.write(f"checkout_repo={os.environ['CHECKOUT_REPO']}\n")
+              fh.write(f"checkout_ref={os.environ['CHECKOUT_REF']}\n")
+              fh.write(f"use_token={os.environ['USE_TOKEN']}\n")
+              fh.write(f"release_repo={os.environ['RELEASE_REPO']}\n")
+          print(f"Planned {n_jobs} parallel Blender jobs across {total} frames (<= 190 frames/job)")
+          PY
+
+  render:
+    name: Blender POV job ${{ matrix.i }}/${{ needs.plan.outputs.jobs_count }}
+    needs: plan
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+    strategy:
+      fail-fast: false
+      max-parallel: 20
+      matrix:
+        include: ${{ fromJSON(needs.plan.outputs.matrix) }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: ${{ needs.plan.outputs.checkout_repo }}
+          ref: ${{ needs.plan.outputs.checkout_ref }}
+          token: ${{ needs.plan.outputs.use_token == 'release' && secrets.RELEASE_REPO_TOKEN || github.token }}
+          persist-credentials: false
+
+      - name: Install headless OpenGL / Vulkan & FFmpeg libs
+        run: |
+          sudo apt-get update -qq
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq \
+            xvfb libx11-6 libxi6 libxxf86vm1 libxfixes3 libxrender1 \
+            libgl1 libgl1-mesa-dri libegl1 libsm6 libice6 libxkbcommon0 \
+            libwayland-client0 mesa-vulkan-drivers xz-utils ffmpeg > /dev/null
+
+      - name: Restore Blender 4.1.1 cache
+        id: cache-blender
+        uses: actions/cache@v4
+        with:
+          path: /home/runner/blender-4.1.1
+          key: blender-4.1.1-linux-x64
+
+      - name: Download Blender 4.1.1 Linux (multi-mirror fallback)
+        if: steps.cache-blender.outputs.cache-hit != 'true'
+        env:
+          JOB_IDX: ${{ matrix.idx }}
+        run: |
+          set -e
+          URLS=(
+            "https://download.blender.org/release/Blender4.1/blender-4.1.1-linux-x64.tar.xz"
+            "https://mirrors.ocf.berkeley.edu/blender/release/Blender4.1/blender-4.1.1-linux-x64.tar.xz"
+            "https://ftp.halifax.rwth-aachen.de/blender/release/Blender4.1/blender-4.1.1-linux-x64.tar.xz"
+            "https://ftp.nluug.nl/pub/graphics/blender/release/Blender4.1/blender-4.1.1-linux-x64.tar.xz"
+            "https://mirror.clarkson.edu/blender/release/Blender4.1/blender-4.1.1-linux-x64.tar.xz"
+          )
+          N=${#URLS[@]}
+          START=$(( JOB_IDX % N ))
+          DOWNLOADED=0
+          for OFFSET in 0 1 2 3 4; do
+            U="${URLS[$(( (START + OFFSET) % N ))]}"
+            echo "Fetching Blender 4.1.1 from: $U"
+            if curl -fsSL --retry 3 --retry-delay 3 -o /tmp/blender.tar.xz "$U"; then
+              DOWNLOADED=1
+              break
+            fi
+            rm -f /tmp/blender.tar.xz
+          done
+          [ "$DOWNLOADED" = "1" ] || { echo "::error::Failed to download Blender 4.1.1 from all mirrors"; exit 1; }
+          mkdir -p /home/runner/blender-4.1.1
+          tar -xf /tmp/blender.tar.xz -C /home/runner/blender-4.1.1 --strip-components=1
+          rm -f /tmp/blender.tar.xz
+          /home/runner/blender-4.1.1/blender --version
+
+      - name: Render POV frames ${{ matrix.f_start }}..${{ matrix.f_end }}
+        env:
+          RES_W: ${{ inputs.res_w }}
+          RES_H: ${{ inputs.res_h }}
+          SAMPLES: ${{ inputs.samples }}
+          PRESET: ${{ inputs.lighting_preset }}
+          IDX_PAD: ${{ matrix.idx_pad }}
+          F_START: ${{ matrix.f_start }}
+          F_END: ${{ matrix.f_end }}
+        run: |
+          set -e
+          mkdir -p out_chunks
+          OUT_MP4="out_chunks/part_${IDX_PAD}.mp4"
+          export LIBGL_ALWAYS_SOFTWARE=1
+          export MESA_GL_VERSION_OVERRIDE=4.5
+          export GALLIUM_DRIVER=llvmpipe
+
+          echo "=== Attempt 1: EEVEE via headless OpenGL (llvmpipe) ==="
+          if ! xvfb-run -a -s "-screen 0 1280x720x24" \
+            /home/runner/blender-4.1.1/blender -b --python-exit-code 1 -noaudio blender/world_master.blend \
+            --python blender/scripts/render_worker.py -- "$F_START" "$F_END" "$OUT_MP4" "$RES_W" "$RES_H" "$SAMPLES" "$PRESET"; then
+            echo "=== Attempt 2: EEVEE via Vulkan (lavapipe) ==="
+            rm -f "$OUT_MP4"
+            export VK_ICD_FILENAMES=/usr/share/vulkan/icd.d/lvp_icd.x86_64.json
+            if ! xvfb-run -a -s "-screen 0 1280x720x24" \
+              /home/runner/blender-4.1.1/blender -b --python-exit-code 1 -noaudio blender/world_master.blend \
+              --python blender/scripts/render_worker.py -- "$F_START" "$F_END" "$OUT_MP4" "$RES_W" "$RES_H" "$SAMPLES" "$PRESET"; then
+              echo "=== Attempt 3: Cycles CPU fallback ==="
+              rm -f "$OUT_MP4"
+              /home/runner/blender-4.1.1/blender -b --python-exit-code 1 -noaudio blender/world_master.blend \
+                --python-expr "import bpy; s=bpy.context.scene; s.render.engine='CYCLES'; s.cycles.device='CPU'; s.cycles.use_denoising=False; s.cycles.samples=max(8, int('$SAMPLES')); bpy.ops.wm.save_as_mainfile(filepath='/tmp/cycles_fallback.blend')"
+              /home/runner/blender-4.1.1/blender -b --python-exit-code 1 -noaudio /tmp/cycles_fallback.blend \
+                --python blender/scripts/render_worker.py -- "$F_START" "$F_END" "$OUT_MP4" "$RES_W" "$RES_H" "$SAMPLES" "$PRESET"
+            fi
+          fi
+
+          PKTS=$(ffprobe -v error -select_streams v:0 -count_packets -show_entries stream=nb_read_packets -of csv=p=0 "$OUT_MP4")
+          EXPECTED=$(( F_END - F_START + 1 ))
+          echo "Verified packets: $PKTS / $EXPECTED"
+          [ "$PKTS" = "$EXPECTED" ] || { echo "::error::Packet mismatch ($PKTS != $EXPECTED)"; exit 1; }
+
+      - name: Upload chunk artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: blender-sk-part-${{ matrix.idx_pad }}
+          path: out_chunks/part_${{ matrix.idx_pad }}.mp4
+          retention-days: 5
+          if-no-files-found: error
+
+  repair:
+    name: Repair any missing Blender chunks
+    needs: [plan, render]
+    if: always() && needs.plan.result == 'success' && needs.render.result == 'failure'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 240
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: ${{ needs.plan.outputs.checkout_repo }}
+          ref: ${{ needs.plan.outputs.checkout_ref }}
+          token: ${{ needs.plan.outputs.use_token == 'release' && secrets.RELEASE_REPO_TOKEN || github.token }}
+          persist-credentials: false
+
+      - name: Install headless libs & Blender cache
+        run: |
+          sudo apt-get update -qq
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq \
+            xvfb libx11-6 libxi6 libxxf86vm1 libxfixes3 libxrender1 \
+            libgl1 libgl1-mesa-dri libegl1 libsm6 libice6 libxkbcommon0 \
+            libwayland-client0 mesa-vulkan-drivers xz-utils ffmpeg > /dev/null
+
+      - uses: actions/cache@v4
+        id: cache-blender
+        with:
+          path: /home/runner/blender-4.1.1
+          key: blender-4.1.1-linux-x64
+
+      - name: Fetch Blender 4.1.1 if uncached
+        if: steps.cache-blender.outputs.cache-hit != 'true'
+        run: |
+          set -e
+          curl -fsSL --retry 3 -o /tmp/blender.tar.xz "https://download.blender.org/release/Blender4.1/blender-4.1.1-linux-x64.tar.xz"
+          mkdir -p /home/runner/blender-4.1.1
+          tar -xf /tmp/blender.tar.xz -C /home/runner/blender-4.1.1 --strip-components=1
+          rm -f /tmp/blender.tar.xz
+
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: blender-sk-part-*
+          path: out_chunks
+          merge-multiple: true
+
+      - name: Re-render missing chunks
+        env:
+          MATRIX_JSON: ${{ needs.plan.outputs.matrix }}
+          RES_W: ${{ inputs.res_w }}
+          RES_H: ${{ inputs.res_h }}
+          SAMPLES: ${{ inputs.samples }}
+          PRESET: ${{ inputs.lighting_preset }}
+        run: |
+          set -e
+          export LIBGL_ALWAYS_SOFTWARE=1
+          export MESA_GL_VERSION_OVERRIDE=4.5
+          export GALLIUM_DRIVER=llvmpipe
+          python3 - <<'PY'
+          import json, os, subprocess
+          matrix = json.loads(os.environ["MATRIX_JSON"])
+          missing = [e for e in matrix if not os.path.exists(f"out_chunks/part_{e['idx_pad']}.mp4")]
+          print(f"{len(missing)} missing chunk(s) to repair")
+          for e in missing:
+              out = f"out_chunks/part_{e['idx_pad']}.mp4"
+              cmd = [
+                  "xvfb-run", "-a", "-s", "-screen 0 1280x720x24",
+                  "/home/runner/blender-4.1.1/blender", "-b", "--python-exit-code", "1",
+                  "-noaudio", "blender/world_master.blend",
+                  "--python", "blender/scripts/render_worker.py", "--",
+                  str(e["f_start"]), str(e["f_end"]), out,
+                  os.environ["RES_W"], os.environ["RES_H"],
+                  os.environ["SAMPLES"], os.environ["PRESET"],
+              ]
+              subprocess.run(cmd, check=True)
+          PY
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: blender-sk-part-repaired
+          path: out_chunks/part_*.mp4
+          retention-days: 5
+          if-no-files-found: warn
+
+  assemble:
+    name: Assemble final MP4, QA report & publish release
+    needs: [plan, render, repair]
+    if: always() && needs.plan.result == 'success' && (needs.render.result == 'success' || needs.repair.result == 'success')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: ${{ needs.plan.outputs.checkout_repo }}
+          ref: ${{ needs.plan.outputs.checkout_ref }}
+          token: ${{ needs.plan.outputs.use_token == 'release' && secrets.RELEASE_REPO_TOKEN || github.token }}
+          persist-credentials: false
+
+      - name: Install FFmpeg
+        run: |
+          sudo apt-get update -qq
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq ffmpeg > /dev/null
+
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: blender-sk-part-*
+          path: downloaded_chunks
+          merge-multiple: true
+
+      - name: Assemble & quality-check finished POV video
+        env:
+          JOBS_COUNT: ${{ needs.plan.outputs.jobs_count }}
+          PREFIX: ${{ inputs.file_prefix }}
+          TARGET_W: ${{ inputs.target_w }}
+          TARGET_H: ${{ inputs.target_h }}
+        run: |
+          AUDIO=""
+          [ -f "skills/3d-video-making/engine/audio/long/final_safe.m4a" ] && AUDIO="skills/3d-video-making/engine/audio/long/final_safe.m4a"
+          python3 blender/scripts/render_assemble.py downloaded_chunks "$JOBS_COUNT" "$PREFIX" "$TARGET_W" "$TARGET_H" "$AUDIO"
+
+      - name: Upload deliverable artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: blender-sk-pov-final-${{ inputs.file_prefix }}
+          path: final/
+          retention-days: 14
+
+      - name: Publish release
+        env:
+          GH_TOKEN: ${{ secrets.RELEASE_REPO_TOKEN || github.token }}
+          RELEASE_REPO: ${{ needs.plan.outputs.release_repo }}
+          TAG: ${{ inputs.file_prefix }}
+          PREFIX: ${{ inputs.file_prefix }}
+        run: |
+          set -e
+          mkdir -p release_assets
+          cp final/${PREFIX}_Blender_POV_*.mp4 release_assets/
+          cp final/BLENDER_QUALITY_REPORT.txt release_assets/
+          cp blender/world_master.blend release_assets/
+          cp blender/scene_manifest.json release_assets/
+          cp assets/catalog.json release_assets/
+          for sp in final/spot_*.png; do [ -f "$sp" ] && cp "$sp" release_assets/ || true; done
+
+          {
+            echo "## ${PREFIX} — Continuous First-Person POV 3D World"
+            echo
+            echo "Rendered via **Blender 4.1.1** (${{ needs.plan.outputs.jobs_count }} parallel GitHub Actions jobs on \`${{ github.repository }}\`) — source: \`${{ needs.plan.outputs.checkout_repo }}@${{ needs.plan.outputs.checkout_ref }}\` — run [#${{ github.run_number }}](${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }})."
+            echo
+            echo '```'
+            cat final/BLENDER_QUALITY_REPORT.txt
+            echo '```'
+          } > /tmp/release_notes.md
+
+          if ! gh release view "$TAG" -R "$RELEASE_REPO" > /dev/null 2>&1; then
+            gh release create "$TAG" -R "$RELEASE_REPO" --title "$PREFIX" --notes-file /tmp/release_notes.md --latest
+          else
+            gh release edit "$TAG" -R "$RELEASE_REPO" --title "$PREFIX" --notes-file /tmp/release_notes.md --latest
+          fi
+          gh release upload "$TAG" release_assets/* -R "$RELEASE_REPO" --clobber
+          echo "Published release: ${{ github.server_url }}/$RELEASE_REPO/releases/tag/$TAG"

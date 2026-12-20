@@ -1,0 +1,90 @@
+name: Blender-SK-POV Continuity & Preview
+
+# Fast verification workflow executed on stand-for-you/R_video_gen (or directly on push in video_gen).
+# Checks assets/catalog.json, runs continuity_check.py, and renders preview PNG stills of every scene.
+
+on:
+  workflow_dispatch:
+    inputs:
+      source_branch:
+        description: 'Branch containing blender/world_master.blend and assets/'
+        required: true
+        default: 'Blender-SK-POV'
+        type: string
+      source_repo:
+        description: 'Source repository'
+        required: false
+        default: 'stand-for-you/video_gen'
+        type: string
+      lighting_preset:
+        description: 'Lighting preset for preview stills'
+        required: false
+        default: 'sunset'
+        type: choice
+        options: [sunset, dusk, night]
+
+jobs:
+  continuity-and-preview:
+    name: Verify continuity & render scene POV previews
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: ${{ inputs.source_repo || github.repository }}
+          ref: ${{ inputs.source_branch || github.ref_name }}
+          token: ${{ (inputs.source_repo != '' && inputs.source_repo != github.repository) && secrets.RELEASE_REPO_TOKEN || github.token }}
+          persist-credentials: false
+
+      - name: Install headless OpenGL / Vulkan libs
+        run: |
+          sudo apt-get update -qq
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq \
+            xvfb libx11-6 libxi6 libxxf86vm1 libxfixes3 libxrender1 \
+            libgl1 libgl1-mesa-dri libegl1 libsm6 libice6 libxkbcommon0 \
+            libwayland-client0 mesa-vulkan-drivers xz-utils > /dev/null
+
+      - uses: actions/cache@v4
+        id: cache-blender
+        with:
+          path: /home/runner/blender-4.1.1
+          key: blender-4.1.1-linux-x64
+
+      - name: Download Blender 4.1.1 Linux
+        if: steps.cache-blender.outputs.cache-hit != 'true'
+        run: |
+          set -e
+          curl -fsSL --retry 3 -o /tmp/blender.tar.xz "https://download.blender.org/release/Blender4.1/blender-4.1.1-linux-x64.tar.xz"
+          mkdir -p /home/runner/blender-4.1.1
+          tar -xf /tmp/blender.tar.xz -C /home/runner/blender-4.1.1 --strip-components=1
+          rm -f /tmp/blender.tar.xz
+
+      - name: Run asset catalog & POV continuity checks
+        run: |
+          /home/runner/blender-4.1.1/blender -b --python-exit-code 1 \
+            --python blender/scripts/asset_library.py -- verify
+          /home/runner/blender-4.1.1/blender -b --python-exit-code 1 \
+            blender/world_master.blend --python blender/scripts/continuity_check.py
+
+      - name: Render first-person POV preview stills
+        env:
+          PRESET: ${{ inputs.lighting_preset || 'sunset' }}
+        run: |
+          export LIBGL_ALWAYS_SOFTWARE=1
+          export MESA_GL_VERSION_OVERRIDE=4.5
+          export GALLIUM_DRIVER=llvmpipe
+          if ! xvfb-run -a -s "-screen 0 1280x720x24" \
+            /home/runner/blender-4.1.1/blender -b --python-exit-code 1 -noaudio blender/world_master.blend \
+            --python blender/scripts/render_worker.py -- --stills blender_previews 960 540 8 "$PRESET"; then
+            echo "=== Falling back to Cycles CPU for previews ==="
+            /home/runner/blender-4.1.1/blender -b --python-exit-code 1 -noaudio blender/world_master.blend \
+              --python-expr "import bpy; s=bpy.context.scene; s.render.engine='CYCLES'; s.cycles.device='CPU'; s.cycles.use_denoising=False; s.cycles.samples=10; bpy.ops.wm.save_as_mainfile(filepath='/tmp/cycles_prev.blend')"
+            /home/runner/blender-4.1.1/blender -b --python-exit-code 1 -noaudio /tmp/cycles_prev.blend \
+              --python blender/scripts/render_worker.py -- --stills blender_previews 960 540 10 "$PRESET"
+          fi
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: blender-sk-pov-previews
+          path: blender_previews/*.png
+          retention-days: 7
