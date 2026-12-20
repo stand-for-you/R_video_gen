@@ -15,9 +15,9 @@ on:
   workflow_dispatch:
     inputs:
       source_branch:
-        description: 'Story branch in source repo (convention: blender-story/<story-name>)'
+        description: 'Branch to render: use blender-story/<story-name> for story videos (or Blender-SK-POV for the base plugin world)'
         required: true
-        default: 'blender-story/westbrook-school-pov'
+        default: 'Blender-SK-POV'
         type: string
       file_prefix:
         description: 'Output file prefix (letters, numbers, _ and -)'

@@ -7,9 +7,9 @@ on:
   workflow_dispatch:
     inputs:
       source_branch:
-        description: 'Story branch containing blender/world_master.blend and assets/ (convention: blender-story/<story-name>)'
+        description: 'Branch to preview: use blender-story/<story-name> for story videos (or Blender-SK-POV for the base plugin world)'
         required: true
-        default: 'blender-story/westbrook-school-pov'
+        default: 'Blender-SK-POV'
         type: string
       source_repo:
         description: 'Source repository'
