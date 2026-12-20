@@ -1,4 +1,4 @@
-name: Blender-SK-POV Continuity & Preview
+name: blender-sk-pov Continuity & Preview
 
 # Fast verification workflow executed on stand-for-you/R_video_gen (or directly on push in video_gen).
 # Checks assets/catalog.json, runs continuity_check.py, and renders preview PNG stills of every scene.
@@ -7,9 +7,9 @@ on:
   workflow_dispatch:
     inputs:
       source_branch:
-        description: 'Branch containing blender/world_master.blend and assets/'
+        description: 'Story branch containing blender/world_master.blend and assets/ (convention: blender-story/<story-name>)'
         required: true
-        default: 'Blender-SK-POV'
+        default: 'blender-story/westbrook-school-pov'
         type: string
       source_repo:
         description: 'Source repository'

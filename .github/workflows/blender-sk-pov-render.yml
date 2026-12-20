@@ -1,8 +1,8 @@
-name: Blender-SK-POV 3D Cloud Render
+name: blender-sk-pov 3D Cloud Render
 
 # Automated parallel cloud rendering workflow executed on stand-for-you/R_video_gen
 # (using its free public Actions runners + RELEASE_REPO_TOKEN secret) to render the complete
-# connected 3D environment from stand-for-you/video_gen@Blender-SK-POV.
+# connected 3D environment from stand-for-you/video_gen (branch: blender-story/<story-name>).
 #
 # - >= 20 parallel jobs (<= 190 frames per job)
 # - Blender 4.1.1 cached with 5-mirror fallback
@@ -15,9 +15,9 @@ on:
   workflow_dispatch:
     inputs:
       source_branch:
-        description: 'Branch in source repo containing blender/world_master.blend and assets/'
+        description: 'Story branch in source repo (convention: blender-story/<story-name>)'
         required: true
-        default: 'Blender-SK-POV'
+        default: 'blender-story/westbrook-school-pov'
         type: string
       file_prefix:
         description: 'Output file prefix (letters, numbers, _ and -)'
