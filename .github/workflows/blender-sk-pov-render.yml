@@ -252,9 +252,11 @@ jobs:
           export GALLIUM_DRIVER=llvmpipe
 
           echo "=== Attempt 1: EEVEE via headless OpenGL (llvmpipe) ==="
-          if ! xvfb-run -a -s "-screen 0 1280x720x24" \
+          # Blender 5.x segfaults under llvmpipe after ~8 frames; go straight to lavapipe fallback path on 5.x.
+          if [[ "$B_VER" == 5.* ]] || ! xvfb-run -a -s "-screen 0 1280x720x24" \
             "$B_BIN" -b --python-exit-code 1 -noaudio blender/world_master.blend \
             --python blender/scripts/render_worker.py -- "$F_START" "$F_END" "$OUT_MP4" "$RES_W" "$RES_H" "$SAMPLES" "$PRESET"; then
+            if [[ "$B_VER" == 5.* ]]; then echo "(skipped OpenGL llvmpipe on Blender $B_VER -> running lavapipe directly)"; fi
             echo "=== Attempt 2: EEVEE via Vulkan (lavapipe) ==="
             rm -f "$OUT_MP4"
             export VK_ICD_FILENAMES=/usr/share/vulkan/icd.d/lvp_icd.x86_64.json
