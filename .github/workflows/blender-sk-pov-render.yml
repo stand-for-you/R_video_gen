@@ -70,6 +70,11 @@ on:
         required: false
         default: 'stand-for-you/video_gen'
         type: string
+      blender_version:
+        description: 'Blender version to run (default: 4.1.1; pass 5.3.1 for Blender 5.3 .blend files)'
+        required: false
+        default: '4.1.1'
+        type: string
 
 permissions:
   contents: write
@@ -186,43 +191,46 @@ jobs:
             libgl1 libgl1-mesa-dri libegl1 libsm6 libice6 libxkbcommon0 \
             libwayland-client0 mesa-vulkan-drivers xz-utils ffmpeg > /dev/null
 
-      - name: Restore Blender 4.1.1 cache
+      - name: Restore Blender cache
         id: cache-blender
         uses: actions/cache@v4
         with:
-          path: /home/runner/blender-4.1.1
-          key: blender-4.1.1-linux-x64
+          path: /home/runner/blender-${{ inputs.blender_version || '4.1.1' }}
+          key: blender-${{ inputs.blender_version || '4.1.1' }}-linux-x64
 
-      - name: Download Blender 4.1.1 Linux (multi-mirror fallback)
+      - name: Download Blender Linux (multi-mirror fallback)
         if: steps.cache-blender.outputs.cache-hit != 'true'
         env:
           JOB_IDX: ${{ matrix.idx }}
+          B_VER: ${{ inputs.blender_version || '4.1.1' }}
         run: |
           set -e
+          [[ "$B_VER" =~ ^[0-9]+\.[0-9]+(\.[0-9]+)?$ ]] || { echo "::error::Bad blender_version: $B_VER"; exit 1; }
+          B_MAJ="${B_VER%.*}"
           URLS=(
-            "https://download.blender.org/release/Blender4.1/blender-4.1.1-linux-x64.tar.xz"
-            "https://mirrors.ocf.berkeley.edu/blender/release/Blender4.1/blender-4.1.1-linux-x64.tar.xz"
-            "https://ftp.halifax.rwth-aachen.de/blender/release/Blender4.1/blender-4.1.1-linux-x64.tar.xz"
-            "https://ftp.nluug.nl/pub/graphics/blender/release/Blender4.1/blender-4.1.1-linux-x64.tar.xz"
-            "https://mirror.clarkson.edu/blender/release/Blender4.1/blender-4.1.1-linux-x64.tar.xz"
+            "https://download.blender.org/release/Blender${B_MAJ}/blender-${B_VER}-linux-x64.tar.xz"
+            "https://mirrors.ocf.berkeley.edu/blender/release/Blender${B_MAJ}/blender-${B_VER}-linux-x64.tar.xz"
+            "https://ftp.halifax.rwth-aachen.de/blender/release/Blender${B_MAJ}/blender-${B_VER}-linux-x64.tar.xz"
+            "https://ftp.nluug.nl/pub/graphics/blender/release/Blender${B_MAJ}/blender-${B_VER}-linux-x64.tar.xz"
+            "https://mirror.clarkson.edu/blender/release/Blender${B_MAJ}/blender-${B_VER}-linux-x64.tar.xz"
           )
           N=${#URLS[@]}
           START=$(( JOB_IDX % N ))
           DOWNLOADED=0
           for OFFSET in 0 1 2 3 4; do
             U="${URLS[$(( (START + OFFSET) % N ))]}"
-            echo "Fetching Blender 4.1.1 from: $U"
+            echo "Fetching Blender ${B_VER} from: $U"
             if curl -fsSL --retry 3 --retry-delay 3 -o /tmp/blender.tar.xz "$U"; then
               DOWNLOADED=1
               break
             fi
             rm -f /tmp/blender.tar.xz
           done
-          [ "$DOWNLOADED" = "1" ] || { echo "::error::Failed to download Blender 4.1.1 from all mirrors"; exit 1; }
-          mkdir -p /home/runner/blender-4.1.1
-          tar -xf /tmp/blender.tar.xz -C /home/runner/blender-4.1.1 --strip-components=1
+          [ "$DOWNLOADED" = "1" ] || { echo "::error::Failed to download Blender ${B_VER} from all mirrors"; exit 1; }
+          mkdir -p "/home/runner/blender-${B_VER}"
+          tar -xf /tmp/blender.tar.xz -C "/home/runner/blender-${B_VER}" --strip-components=1
           rm -f /tmp/blender.tar.xz
-          /home/runner/blender-4.1.1/blender --version
+          "/home/runner/blender-${B_VER}/blender" --version
 
       - name: Render POV frames ${{ matrix.f_start }}..${{ matrix.f_end }}
         env:
@@ -233,8 +241,10 @@ jobs:
           IDX_PAD: ${{ matrix.idx_pad }}
           F_START: ${{ matrix.f_start }}
           F_END: ${{ matrix.f_end }}
+          B_VER: ${{ inputs.blender_version || '4.1.1' }}
         run: |
           set -e
+          B_BIN="/home/runner/blender-${B_VER}/blender"
           mkdir -p out_chunks
           OUT_MP4="out_chunks/part_${IDX_PAD}.mp4"
           export LIBGL_ALWAYS_SOFTWARE=1
@@ -243,19 +253,19 @@ jobs:
 
           echo "=== Attempt 1: EEVEE via headless OpenGL (llvmpipe) ==="
           if ! xvfb-run -a -s "-screen 0 1280x720x24" \
-            /home/runner/blender-4.1.1/blender -b --python-exit-code 1 -noaudio blender/world_master.blend \
+            "$B_BIN" -b --python-exit-code 1 -noaudio blender/world_master.blend \
             --python blender/scripts/render_worker.py -- "$F_START" "$F_END" "$OUT_MP4" "$RES_W" "$RES_H" "$SAMPLES" "$PRESET"; then
             echo "=== Attempt 2: EEVEE via Vulkan (lavapipe) ==="
             rm -f "$OUT_MP4"
             export VK_ICD_FILENAMES=/usr/share/vulkan/icd.d/lvp_icd.x86_64.json
             if ! xvfb-run -a -s "-screen 0 1280x720x24" \
-              /home/runner/blender-4.1.1/blender -b --python-exit-code 1 -noaudio blender/world_master.blend \
+              "$B_BIN" -b --python-exit-code 1 -noaudio blender/world_master.blend \
               --python blender/scripts/render_worker.py -- "$F_START" "$F_END" "$OUT_MP4" "$RES_W" "$RES_H" "$SAMPLES" "$PRESET"; then
               echo "=== Attempt 3: Cycles CPU fallback ==="
               rm -f "$OUT_MP4"
-              /home/runner/blender-4.1.1/blender -b --python-exit-code 1 -noaudio blender/world_master.blend \
+              "$B_BIN" -b --python-exit-code 1 -noaudio blender/world_master.blend \
                 --python-expr "import bpy; s=bpy.context.scene; s.render.engine='CYCLES'; s.cycles.device='CPU'; s.cycles.use_denoising=False; s.cycles.samples=max(8, int('$SAMPLES')); bpy.ops.wm.save_as_mainfile(filepath='/tmp/cycles_fallback.blend')"
-              /home/runner/blender-4.1.1/blender -b --python-exit-code 1 -noaudio /tmp/cycles_fallback.blend \
+              "$B_BIN" -b --python-exit-code 1 -noaudio /tmp/cycles_fallback.blend \
                 --python blender/scripts/render_worker.py -- "$F_START" "$F_END" "$OUT_MP4" "$RES_W" "$RES_H" "$SAMPLES" "$PRESET"
             fi
           fi
@@ -298,16 +308,20 @@ jobs:
       - uses: actions/cache@v4
         id: cache-blender
         with:
-          path: /home/runner/blender-4.1.1
-          key: blender-4.1.1-linux-x64
+          path: /home/runner/blender-${{ inputs.blender_version || '4.1.1' }}
+          key: blender-${{ inputs.blender_version || '4.1.1' }}-linux-x64
 
-      - name: Fetch Blender 4.1.1 if uncached
+      - name: Fetch Blender if uncached
         if: steps.cache-blender.outputs.cache-hit != 'true'
+        env:
+          B_VER: ${{ inputs.blender_version || '4.1.1' }}
         run: |
           set -e
-          curl -fsSL --retry 3 -o /tmp/blender.tar.xz "https://download.blender.org/release/Blender4.1/blender-4.1.1-linux-x64.tar.xz"
-          mkdir -p /home/runner/blender-4.1.1
-          tar -xf /tmp/blender.tar.xz -C /home/runner/blender-4.1.1 --strip-components=1
+          [[ "$B_VER" =~ ^[0-9]+\.[0-9]+(\.[0-9]+)?$ ]] || { echo "::error::Bad blender_version: $B_VER"; exit 1; }
+          B_MAJ="${B_VER%.*}"
+          curl -fsSL --retry 3 -o /tmp/blender.tar.xz "https://download.blender.org/release/Blender${B_MAJ}/blender-${B_VER}-linux-x64.tar.xz"
+          mkdir -p "/home/runner/blender-${B_VER}"
+          tar -xf /tmp/blender.tar.xz -C "/home/runner/blender-${B_VER}" --strip-components=1
           rm -f /tmp/blender.tar.xz
 
       - uses: actions/download-artifact@v4
@@ -323,6 +337,7 @@ jobs:
           RES_H: ${{ inputs.res_h }}
           SAMPLES: ${{ inputs.samples }}
           PRESET: ${{ inputs.lighting_preset }}
+          B_VER: ${{ inputs.blender_version || '4.1.1' }}
         run: |
           set -e
           export LIBGL_ALWAYS_SOFTWARE=1
@@ -331,13 +346,14 @@ jobs:
           python3 - <<'PY'
           import json, os, subprocess
           matrix = json.loads(os.environ["MATRIX_JSON"])
+          b_bin = f"/home/runner/blender-{os.environ['B_VER']}/blender"
           missing = [e for e in matrix if not os.path.exists(f"out_chunks/part_{e['idx_pad']}.mp4")]
           print(f"{len(missing)} missing chunk(s) to repair")
           for e in missing:
               out = f"out_chunks/part_{e['idx_pad']}.mp4"
               cmd = [
                   "xvfb-run", "-a", "-s", "-screen 0 1280x720x24",
-                  "/home/runner/blender-4.1.1/blender", "-b", "--python-exit-code", "1",
+                  b_bin, "-b", "--python-exit-code", "1",
                   "-noaudio", "blender/world_master.blend",
                   "--python", "blender/scripts/render_worker.py", "--",
                   str(e["f_start"]), str(e["f_end"]), out,
@@ -418,7 +434,7 @@ jobs:
           {
             echo "## ${PREFIX} — Continuous First-Person POV 3D World"
             echo
-            echo "Rendered via **Blender 4.1.1** (${{ needs.plan.outputs.jobs_count }} parallel GitHub Actions jobs on \`${{ github.repository }}\`) — source: \`${{ needs.plan.outputs.checkout_repo }}@${{ needs.plan.outputs.checkout_ref }}\` — run [#${{ github.run_number }}](${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }})."
+            echo "Rendered via **Blender ${{ inputs.blender_version || '4.1.1' }}** (${{ needs.plan.outputs.jobs_count }} parallel GitHub Actions jobs on \`${{ github.repository }}\`) — source: \`${{ needs.plan.outputs.checkout_repo }}@${{ needs.plan.outputs.checkout_ref }}\` — run [#${{ github.run_number }}](${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }})."
             echo
             echo '```'
             cat final/BLENDER_QUALITY_REPORT.txt
