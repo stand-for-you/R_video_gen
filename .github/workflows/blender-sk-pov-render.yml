@@ -351,10 +351,10 @@ jobs:
           b_bin = f"/home/runner/blender-{os.environ['B_VER']}/blender"
           missing = [e for e in matrix if not os.path.exists(f"out_chunks/part_{e['idx_pad']}.mp4")]
           print(f"{len(missing)} missing chunk(s) to repair")
+          os.makedirs("repaired_chunks", exist_ok=True)
           for e in missing:
-              out = f"out_chunks/part_{e['idx_pad']}.mp4"
-              cmd = [
-                  "xvfb-run", "-a", "-s", "-screen 0 1280x720x24",
+              out = f"repaired_chunks/part_{e['idx_pad']}.mp4"
+              base_args = [
                   b_bin, "-b", "--python-exit-code", "1",
                   "-noaudio", "blender/world_master.blend",
                   "--python", "blender/scripts/render_worker.py", "--",
@@ -362,13 +362,33 @@ jobs:
                   os.environ["RES_W"], os.environ["RES_H"],
                   os.environ["SAMPLES"], os.environ["PRESET"],
               ]
-              subprocess.run(cmd, check=True)
+              env1 = os.environ.copy()
+              r = subprocess.run(["xvfb-run", "-a", "-s", "-screen 0 1280x720x24", *base_args], env=env1)
+              if r.returncode != 0:
+                  if os.path.exists(out): os.remove(out)
+                  env2 = os.environ.copy()
+                  env2["VK_ICD_FILENAMES"] = "/usr/share/vulkan/icd.d/lvp_icd.x86_64.json"
+                  r = subprocess.run(["xvfb-run", "-a", "-s", "-screen 0 1280x720x24", *base_args], env=env2)
+              if r.returncode != 0:
+                  if os.path.exists(out): os.remove(out)
+                  subprocess.run([b_bin, "-b", "--python-exit-code", "1", "-noaudio", "blender/world_master.blend",
+                                  "--python-expr", f"import bpy; s=bpy.context.scene; s.render.engine='CYCLES'; s.cycles.device='CPU'; s.cycles.use_denoising=False; s.cycles.samples=max(8, int('{os.environ['SAMPLES']}')); bpy.ops.wm.save_as_mainfile(filepath='/tmp/cycles_fallback.blend')"], check=True)
+                  cyc_args = [b_bin, "-b", "--python-exit-code", "1", "-noaudio", "/tmp/cycles_fallback.blend",
+                              "--python", "blender/scripts/render_worker.py", "--",
+                              str(e["f_start"]), str(e["f_end"]), out,
+                              os.environ["RES_W"], os.environ["RES_H"],
+                              os.environ["SAMPLES"], os.environ["PRESET"]]
+                  subprocess.run(cyc_args, check=True)
+              exp = int(e["f_end"]) - int(e["f_start"]) + 1
+              pkts = int(subprocess.check_output(["ffprobe", "-v", "error", "-select_streams", "v:0", "-count_packets", "-show_entries", "stream=nb_read_packets", "-of", "csv=p=0", out], text=True).strip())
+              if pkts != exp:
+                  raise SystemExit(f"Repair packet mismatch on {out}: {pkts} != {exp}")
           PY
 
       - uses: actions/upload-artifact@v4
         with:
           name: blender-sk-part-repaired
-          path: out_chunks/part_*.mp4
+          path: repaired_chunks/part_*.mp4
           retention-days: 5
           if-no-files-found: warn
 
@@ -426,12 +446,13 @@ jobs:
         run: |
           set -e
           mkdir -p release_assets
-          cp final/${PREFIX}_Blender_POV_*.mp4 release_assets/
-          cp final/BLENDER_QUALITY_REPORT.txt release_assets/
-          cp blender/world_master.blend release_assets/
-          cp blender/scene_manifest.json release_assets/
-          [ -f assets/catalog.json ] && cp assets/catalog.json release_assets/ || true
-          for sp in final/spot_*.png; do [ -f "$sp" ] && cp "$sp" release_assets/ || true; done
+          for f in final/${PREFIX}_Blender_POV_*.mp4 final/${PREFIX}_YouTube_*.mp4 final/${PREFIX}_Reel_*.mp4 final/*.srt final/*.jpg final/*.md final/BLENDER_QUALITY_REPORT.txt; do
+            [ -f "$f" ] && cp -f "$f" release_assets/ || true
+          done
+          [ -f blender/world_master.blend ] && cp -f blender/world_master.blend release_assets/ || true
+          [ -f blender/scene_manifest.json ] && cp -f blender/scene_manifest.json release_assets/ || true
+          [ -f assets/catalog.json ] && cp -f assets/catalog.json release_assets/ || true
+          for sp in final/spot_*.png; do [ -f "$sp" ] && cp -f "$sp" release_assets/ || true; done
 
           {
             echo "## ${PREFIX} — Continuous First-Person POV 3D World"
@@ -448,5 +469,12 @@ jobs:
           else
             gh release edit "$TAG" -R "$RELEASE_REPO" --title "$PREFIX" --notes-file /tmp/release_notes.md --latest
           fi
-          gh release upload "$TAG" release_assets/* -R "$RELEASE_REPO" --clobber
+          for ATT in 1 2 3; do
+            if gh release upload "$TAG" release_assets/* -R "$RELEASE_REPO" --clobber; then
+              break
+            fi
+            [ "$ATT" = "3" ] && exit 1
+            echo "Retrying release upload ($ATT/3)..."
+            sleep 5
+          done
           echo "Published release: ${{ github.server_url }}/$RELEASE_REPO/releases/tag/$TAG"
