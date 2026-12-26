@@ -430,7 +430,7 @@ jobs:
           cp final/BLENDER_QUALITY_REPORT.txt release_assets/
           cp blender/world_master.blend release_assets/
           cp blender/scene_manifest.json release_assets/
-          cp assets/catalog.json release_assets/
+          [ -f assets/catalog.json ] && cp assets/catalog.json release_assets/ || true
           for sp in final/spot_*.png; do [ -f "$sp" ] && cp "$sp" release_assets/ || true; done
 
           {
