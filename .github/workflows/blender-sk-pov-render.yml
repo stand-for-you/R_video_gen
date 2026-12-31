@@ -1,4 +1,4 @@
-name: blender-sk-pov 3D Cloud Render
+name: 2nd - Long Video Cloud Render (Blender 16x9)
 
 # Automated parallel cloud rendering workflow executed on stand-for-you/R_video_gen
 # (using its free public Actions runners + RELEASE_REPO_TOKEN secret) to render the complete
@@ -80,7 +80,7 @@ permissions:
   contents: write
 
 concurrency:
-  group: blender-sk-pov-${{ github.ref }}-${{ inputs.source_branch }}
+  group: blender-sk-pov-long-${{ github.ref }}-${{ inputs.source_branch }}
   cancel-in-progress: true
 
 jobs:
@@ -446,7 +446,7 @@ jobs:
         run: |
           set -e
           mkdir -p release_assets
-          for f in final/${PREFIX}_Blender_POV_*.mp4 final/${PREFIX}_YouTube_*.mp4 final/${PREFIX}_Reel_*.mp4 final/*.srt final/*.jpg final/*.md final/BLENDER_QUALITY_REPORT.txt; do
+          for f in final/${PREFIX}_Blender_POV_*.mp4 final/${PREFIX}_YouTube_*.mp4 final/BLENDER_QUALITY_REPORT.txt; do
             [ -f "$f" ] && cp -f "$f" release_assets/ || true
           done
           [ -f blender/world_master.blend ] && cp -f blender/world_master.blend release_assets/ || true
@@ -455,14 +455,33 @@ jobs:
           for sp in final/spot_*.png; do [ -f "$sp" ] && cp -f "$sp" release_assets/ || true; done
 
           {
-            echo "## ${PREFIX} — Continuous First-Person POV 3D World"
+            echo "<!-- scroll-kaos:long:start -->"
+            echo "### Long Video (Blender 16:9 Only)"
             echo
             echo "Rendered via **Blender ${{ inputs.blender_version || '4.1.1' }}** (${{ needs.plan.outputs.jobs_count }} parallel GitHub Actions jobs on \`${{ github.repository }}\`) — source: \`${{ needs.plan.outputs.checkout_repo }}@${{ needs.plan.outputs.checkout_ref }}\` — run [#${{ github.run_number }}](${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }})."
             echo
             echo '```'
             cat final/BLENDER_QUALITY_REPORT.txt
             echo '```'
-          } > /tmp/release_notes.md
+            echo "<!-- scroll-kaos:long:end -->"
+          } > /tmp/section.md
+
+          EXISTING_BODY=$(gh release view "$TAG" -R "$RELEASE_REPO" --json body --jq '.body // ""' 2>/dev/null || true)
+          python3 - "$PREFIX" /tmp/section.md "$EXISTING_BODY" > /tmp/release_notes.md <<'PYNOTE'
+          import re, sys
+          prefix, sec_path, existing = sys.argv[1:4]
+          block = open(sec_path, encoding='utf-8').read().strip()
+          own = re.compile(r'<!-- scroll-kaos:long:start -->.*?<!-- scroll-kaos:long:end -->', re.S)
+          other = re.compile(r'<!-- scroll-kaos:other:start -->.*?<!-- scroll-kaos:other:end -->', re.S)
+          body = existing.strip()
+          if own.search(body):
+              body = own.sub(lambda _: block, body, count=1)
+          elif other.search(body):
+              body = block + '\n\n' + body
+          else:
+              body = f'## {prefix}\n\n{block}'
+          print(body)
+          PYNOTE
 
           if ! gh release view "$TAG" -R "$RELEASE_REPO" > /dev/null 2>&1; then
             gh release create "$TAG" -R "$RELEASE_REPO" --title "$PREFIX" --notes-file /tmp/release_notes.md --latest

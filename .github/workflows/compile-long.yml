@@ -1,14 +1,11 @@
-name: Scroll Kaos Long Video
+name: 2nd - Long Video Render (Remotion 16x9)
 
 # WORKFLOW 1: Long-form YouTube video generation (1920x1080), completely independent from Workflow 2.
-# Triggers simultaneously on push to any branch (or manually via workflow_dispatch) and runs its own
-# 20-jobs-per-segment dynamic matrix, repair, assembly, quality gate, and GitHub Release upload.
+# Triggered via workflow_dispatch (separated from Shorts/Reels/Other) and runs its own
+# dynamic matrix of at least 20 jobs per segment (at most 190 frames per job, so no job nears the 3 h limit), repair, assembly, quality gate, and GitHub Release upload.
 # Publishes ONLY the long-form MP4 (*_YouTube_1920x1080.mp4) to the shared release tag in stand-for-you/video_gen.
 
 on:
-  push:
-    branches:
-      - '**'
   workflow_dispatch:
     inputs:
       source_branch:
@@ -37,7 +34,7 @@ concurrency:
 
 jobs:
   plan:
-    name: Plan 20 jobs per long video segment
+    name: Plan the render jobs (>= 20 per segment, <= 190 frames per job)
     if: github.event_name != 'push' || github.event.deleted != true
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -55,7 +52,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          repository: ${{ github.event_name == 'push' && github.repository || github.event.inputs.source_repo || vars.SOURCE_REPO || (github.repository == 'stand-for-you/R_gen_video' && 'stand-for-you/video_gen' || github.repository) }}
+          repository: ${{ github.event_name == 'push' && github.repository || github.event.inputs.source_repo || vars.SOURCE_REPO || (github.repository == 'stand-for-you/R_video_gen' && 'stand-for-you/video_gen' || github.repository) }}
           ref: ${{ github.event_name == 'push' && github.sha || github.event.inputs.source_branch || github.ref }}
           token: ${{ github.event_name == 'push' && github.token || secrets.RELEASE_REPO_TOKEN || github.token }}
           persist-credentials: false
@@ -81,7 +78,7 @@ jobs:
           set -e
           FALLBACK_SOURCE="${SOURCE_REPO_INPUT:-$SOURCE_REPO_VAR}"
           if [ -z "$FALLBACK_SOURCE" ]; then
-            if [ "$GITHUB_REPO" = "stand-for-you/R_gen_video" ]; then
+            if [ "$GITHUB_REPO" = "stand-for-you/R_video_gen" ]; then
               FALLBACK_SOURCE="stand-for-you/video_gen"
             else
               FALLBACK_SOURCE="$GITHUB_REPO"
@@ -89,7 +86,7 @@ jobs:
           fi
           RELEASE_REPO="${RELEASE_REPO_INPUT:-$RELEASE_REPO_VAR}"
           if [ -z "$RELEASE_REPO" ]; then
-            if [ "$GITHUB_REPO" = "stand-for-you/R_gen_video" ]; then
+            if [ "$GITHUB_REPO" = "stand-for-you/R_video_gen" ]; then
               RELEASE_REPO="stand-for-you/video_gen"
             else
               RELEASE_REPO="$GITHUB_REPO"
@@ -101,7 +98,7 @@ jobs:
             CHECKOUT_REF="$GITHUB_SHA_VAL"
             SOURCE_BRANCH="$GITHUB_REF_NAME"
             USE_TOKEN="self"
-            if [ ! -f ci/plan.py ] && [ "$GITHUB_REPO" = "stand-for-you/R_gen_video" ] && [ "$GITHUB_REF_NAME" != "main" ] && [ "$GITHUB_REF_NAME" != "work" ] && [ -n "$RELEASE_REPO_TOKEN" ]; then
+            if [ ! -f ci/plan.py ] && [ "$GITHUB_REPO" = "stand-for-you/R_video_gen" ] && [ "$GITHUB_REF_NAME" != "main" ] && [ "$GITHUB_REF_NAME" != "work" ] && [ -n "$RELEASE_REPO_TOKEN" ]; then
               if git clone --depth 1 --branch "$GITHUB_REF_NAME" "https://x-access-token:${RELEASE_REPO_TOKEN}@github.com/${FALLBACK_SOURCE}.git" /tmp/ext_src 2>/dev/null && [ -f /tmp/ext_src/ci/plan.py ]; then
                 cd /tmp/ext_src
                 CHECKOUT_REPO="$FALLBACK_SOURCE"
@@ -145,17 +142,17 @@ jobs:
           python3 ci/plan.py --show >> "$GITHUB_OUTPUT"
           echo "has_work=true" >> "$GITHUB_OUTPUT"
           echo "----- long video plan -----"
-          cut -c1-200 "$GITHUB_OUTPUT" | grep -E '^(prefix|target|jobs_per_video|videos)=' || true
+          cut -c1-200 "$GITHUB_OUTPUT" | grep -E '^(prefix|target|jobs_per_video|max_frames_per_job|jobs_total|videos)=' || true
 
   render:
-    name: ${{ matrix.video }} job ${{ matrix.i }}/20
+    name: ${{ matrix.video }} job ${{ matrix.i }}/${{ matrix.parts }}
     needs: plan
     if: needs.plan.outputs.has_work == 'true' && needs.plan.outputs.matrix != '[]' && needs.plan.outputs.matrix != ''
     runs-on: ubuntu-latest
     timeout-minutes: 180
     strategy:
       fail-fast: false
-      # exactly 20 jobs per video segment; 20 at a time respects the free plan concurrent-job limit
+      # at least 20 jobs per video, more when a job would pass 190 frames; 20 at a time respects the free plan concurrent-job limit
       max-parallel: 20
       matrix:
         include: ${{ fromJSON(needs.plan.outputs.matrix) }}

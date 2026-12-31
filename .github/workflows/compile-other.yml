@@ -1,14 +1,11 @@
-name: Scroll Kaos Other Deliverables
+name: 1st - Shorts, Reels & Other (Remotion)
 
-# WORKFLOW 2: All other generation tasks (Reels / short-form videos, English & Hindi subtitles,
-# burned-in captions, thumbnails, upload details .md, and QA/part metadata), completely independent from Workflow 1.
+# WORKFLOW 2: All other generation tasks (Shorts / Reels (9:16), scene-aligned Hindi-only audio,
+# thumbnails, upload details .md (ZERO subtitle generation), and QA/part metadata), completely independent from Workflow 1.
 # Triggers simultaneously on push to any branch (or manually via workflow_dispatch) and uploads its
 # deliverables to the SAME shared GitHub Release tag in stand-for-you/video_gen without touching *_YouTube_1920x1080.mp4.
 
 on:
-  push:
-    branches:
-      - '**'
   workflow_dispatch:
     inputs:
       source_branch:
@@ -20,11 +17,11 @@ on:
         required: false
         default: ''
       target:
-        description: 'Non-long tasks to compile (other = reels, subtitles, captions, thumbnails, upload notes)'
+        description: 'Non-long tasks to compile (other = reels, hindi-audio, thumbnails, upload notes (no subtitles))'
         required: true
         default: 'other'
         type: choice
-        options: [other, reel, thumbs]
+        options: [other, reels, reel, thumbs, hindi-audio]
       source_repo:
         description: 'Source repository (empty = vars.SOURCE_REPO or stand-for-you/video_gen)'
         required: false
@@ -43,7 +40,7 @@ concurrency:
 
 jobs:
   plan:
-    name: Plan 20 jobs per Reel/short video
+    name: Plan the render jobs (>= 20 per video, <= 190 frames per job)
     if: github.event_name != 'push' || github.event.deleted != true
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -61,7 +58,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          repository: ${{ github.event_name == 'push' && github.repository || github.event.inputs.source_repo || vars.SOURCE_REPO || (github.repository == 'stand-for-you/R_gen_video' && 'stand-for-you/video_gen' || github.repository) }}
+          repository: ${{ github.event_name == 'push' && github.repository || github.event.inputs.source_repo || vars.SOURCE_REPO || (github.repository == 'stand-for-you/R_video_gen' && 'stand-for-you/video_gen' || github.repository) }}
           ref: ${{ github.event_name == 'push' && github.sha || github.event.inputs.source_branch || github.ref }}
           token: ${{ github.event_name == 'push' && github.token || secrets.RELEASE_REPO_TOKEN || github.token }}
           persist-credentials: false
@@ -87,7 +84,7 @@ jobs:
           set -e
           FALLBACK_SOURCE="${SOURCE_REPO_INPUT:-$SOURCE_REPO_VAR}"
           if [ -z "$FALLBACK_SOURCE" ]; then
-            if [ "$GITHUB_REPO" = "stand-for-you/R_gen_video" ]; then
+            if [ "$GITHUB_REPO" = "stand-for-you/R_video_gen" ]; then
               FALLBACK_SOURCE="stand-for-you/video_gen"
             else
               FALLBACK_SOURCE="$GITHUB_REPO"
@@ -95,7 +92,7 @@ jobs:
           fi
           RELEASE_REPO="${RELEASE_REPO_INPUT:-$RELEASE_REPO_VAR}"
           if [ -z "$RELEASE_REPO" ]; then
-            if [ "$GITHUB_REPO" = "stand-for-you/R_gen_video" ]; then
+            if [ "$GITHUB_REPO" = "stand-for-you/R_video_gen" ]; then
               RELEASE_REPO="stand-for-you/video_gen"
             else
               RELEASE_REPO="$GITHUB_REPO"
@@ -107,7 +104,7 @@ jobs:
             CHECKOUT_REF="$GITHUB_SHA_VAL"
             SOURCE_BRANCH="$GITHUB_REF_NAME"
             USE_TOKEN="self"
-            if [ ! -f ci/plan.py ] && [ "$GITHUB_REPO" = "stand-for-you/R_gen_video" ] && [ "$GITHUB_REF_NAME" != "main" ] && [ "$GITHUB_REF_NAME" != "work" ] && [ -n "$RELEASE_REPO_TOKEN" ]; then
+            if [ ! -f ci/plan.py ] && [ "$GITHUB_REPO" = "stand-for-you/R_video_gen" ] && [ "$GITHUB_REF_NAME" != "main" ] && [ "$GITHUB_REF_NAME" != "work" ] && [ -n "$RELEASE_REPO_TOKEN" ]; then
               if git clone --depth 1 --branch "$GITHUB_REF_NAME" "https://x-access-token:${RELEASE_REPO_TOKEN}@github.com/${FALLBACK_SOURCE}.git" /tmp/ext_src 2>/dev/null && [ -f /tmp/ext_src/ci/plan.py ]; then
                 cd /tmp/ext_src
                 CHECKOUT_REPO="$FALLBACK_SOURCE"
@@ -134,7 +131,7 @@ jobs:
 
           HAS_ANY=0
           if [ -f ci/plan.py ]; then
-            if [ -f src/shots_reel.json ] || [ -f src/ThumbsStory.tsx ] || [ -f story/upload.json ] || [ -f out/en.srt ] || [ -f out/hi.srt ] || [ -f audio/long/timing.json ] || [ -f audio/reel/timing.json ]; then
+            if ls src/shots_reel*.json >/dev/null 2>&1 || [ -f src/ThumbsStory.tsx ] || [ -f story/upload.json ] || [ -f out/en.srt ] || [ -f out/hi.srt ] || [ -f audio/long/timing.json ] || ls audio/reel*/timing.json >/dev/null 2>&1; then
               HAS_ANY=1
             fi
           fi
@@ -158,17 +155,17 @@ jobs:
           python3 ci/plan.py --show >> "$GITHUB_OUTPUT"
           echo "has_work=true" >> "$GITHUB_OUTPUT"
           echo "----- other deliverables plan -----"
-          cut -c1-200 "$GITHUB_OUTPUT" | grep -E '^(prefix|target|jobs_per_video|videos)=' || true
+          cut -c1-200 "$GITHUB_OUTPUT" | grep -E '^(prefix|target|jobs_per_video|max_frames_per_job|jobs_total|videos)=' || true
 
   render:
-    name: ${{ matrix.video }} job ${{ matrix.i }}/20
+    name: ${{ matrix.video }} job ${{ matrix.i }}/${{ matrix.parts }}
     needs: plan
     if: needs.plan.outputs.has_work == 'true' && needs.plan.outputs.matrix != '[]' && needs.plan.outputs.matrix != ''
     runs-on: ubuntu-latest
     timeout-minutes: 180
     strategy:
       fail-fast: false
-      # exactly 20 jobs per Reel/short video; 20 at a time respects the free plan concurrent-job limit
+      # at least 20 jobs per video, more when a job would pass 190 frames; 20 at a time respects the free plan concurrent-job limit
       max-parallel: 20
       matrix:
         include: ${{ fromJSON(needs.plan.outputs.matrix) }}
@@ -198,7 +195,6 @@ jobs:
   repair:
     name: Re-render missing Reel chunks
     needs: [plan, render]
-    # only when a Reel render job actually broke. A clean run skips this job entirely.
     if: always() && needs.plan.result == 'success' && needs.plan.outputs.has_work == 'true' && needs.render.result == 'failure'
     runs-on: ubuntu-latest
     timeout-minutes: 350
@@ -311,7 +307,7 @@ jobs:
         with:
           name: scroll-kaos-other-${{ needs.plan.outputs.prefix }}
           path: final
-      - name: Upload reels, subtitles, thumbnails & notes to shared release
+      - name: Upload reels, Hindi audio, thumbnails & notes to shared release
         env:
           GH_TOKEN: ${{ secrets.RELEASE_REPO_TOKEN || github.token }}
           HAS_RELEASE_TOKEN: ${{ secrets.RELEASE_REPO_TOKEN != '' }}
@@ -328,14 +324,14 @@ jobs:
           fi
           ls -la final
           shopt -s nullglob
-          ASSETS=(final/*_Reel*_1080x1920.mp4 final/*.jpg final/*.png final/*.srt final/*.md final/*.txt final/*.json)
+          ASSETS=(final/*_Reel*_1080x1920.mp4 final/*.jpg final/*.png final/*_Hindi_Audio*.m4a audio/*/hindi_alignment_report.json final/*.md final/*.txt final/*.json)
           if [ "${#ASSETS[@]}" -eq 0 ]; then
             echo "::error::No deliverable files found in final/"
             exit 1
           fi
 
           {
-            echo "### Reels, Subtitles, Thumbnails & Upload Notes"
+            echo "### Shorts, Reels, Scene-Aligned Hindi Audio, Thumbnails & Upload Notes"
             echo
             echo "Rendered by \`Scroll Kaos Other Deliverables\` on \`${{ github.repository }}\` (source: \`$SOURCE_REPO@$SOURCE_BRANCH\`) - run [#${{ github.run_number }}](${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }})."
             echo

@@ -1,4 +1,4 @@
-name: blender-sk-pov Continuity & Preview
+name: 1st - Blender Continuity & Preview (Other)
 
 # Fast verification workflow executed on stand-for-you/R_video_gen (or directly on push in video_gen).
 # Checks assets/catalog.json, runs continuity_check.py, and renders preview PNG stills of every scene.
